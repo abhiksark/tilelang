@@ -343,7 +343,7 @@ class JITKernel(Generic[_P, _T]):
         """Construct the selected execution adapter from one lowered artifact."""
 
         def create_adapter(adapter_cls: Callable[..., BaseKernelAdapter], **kwargs: Any) -> BaseKernelAdapter:
-            with jit_phase("adapter", verbose=self.verbose, **compile_metadata):
+            with jit_phase("adapter", verbose=self.verbose, **compile_metadata), self.target:
                 return adapter_cls(**kwargs)
 
         execution_backend = self.execution_backend
@@ -466,72 +466,73 @@ class JITKernel(Generic[_P, _T]):
         execution_backend = self.execution_backend
 
         # Create an adapter based on the specified execution backend.
-        if execution_backend == "tvm_ffi":
-            adapter = TVMFFIKernelAdapter.from_database(
-                params=params,
-                result_idx=result_idx,
-                target=target,
-                func_or_mod=func_or_mod,
-                host_kernel_source=host_kernel_source,
-                device_kernel_source=device_kernel_source,
-                kernel_lib_path=kernel_lib_path,
-                pass_configs=pass_configs,
-                compile_flags=compile_flags,
-            )
-        elif execution_backend == "cython":
-            adapter = CythonKernelAdapter.from_database(
-                params=params,
-                result_idx=result_idx,
-                target=target,
-                func_or_mod=func_or_mod,
-                host_kernel_source=host_kernel_source,
-                device_kernel_source=device_kernel_source,
-                kernel_lib_path=kernel_lib_path,
-                pass_configs=pass_configs,
-            )
-        elif execution_backend == "nvrtc":
-            from tilelang.jit.adapter import NVRTCKernelAdapter
+        with target:
+            if execution_backend == "tvm_ffi":
+                adapter = TVMFFIKernelAdapter.from_database(
+                    params=params,
+                    result_idx=result_idx,
+                    target=target,
+                    func_or_mod=func_or_mod,
+                    host_kernel_source=host_kernel_source,
+                    device_kernel_source=device_kernel_source,
+                    kernel_lib_path=kernel_lib_path,
+                    pass_configs=pass_configs,
+                    compile_flags=compile_flags,
+                )
+            elif execution_backend == "cython":
+                adapter = CythonKernelAdapter.from_database(
+                    params=params,
+                    result_idx=result_idx,
+                    target=target,
+                    func_or_mod=func_or_mod,
+                    host_kernel_source=host_kernel_source,
+                    device_kernel_source=device_kernel_source,
+                    kernel_lib_path=kernel_lib_path,
+                    pass_configs=pass_configs,
+                )
+            elif execution_backend == "nvrtc":
+                from tilelang.jit.adapter import NVRTCKernelAdapter
 
-            adapter = NVRTCKernelAdapter.from_database(
-                params=params,
-                result_idx=result_idx,
-                target=target,
-                func_or_mod=func_or_mod,
-                host_kernel_source=host_kernel_source,
-                device_kernel_source=device_kernel_source,
-                kernel_lib_path=kernel_lib_path,
-                pass_configs=pass_configs,
-                compile_flags=compile_flags,
-            )
-        elif execution_backend == "cutedsl":
-            adapter = CuTeDSLKernelAdapter.from_database(
-                params=params,
-                result_idx=result_idx,
-                target=target,
-                func_or_mod=func_or_mod,
-                host_kernel_source=host_kernel_source,
-                device_kernel_source=device_kernel_source,
-                kernel_lib_path=kernel_lib_path,
-                pass_configs=pass_configs,
-                compile_flags=compile_flags,
-            )
-        elif execution_backend == "pto":
-            from tilelang.jit.adapter.pto import PTOKernelAdapter
+                adapter = NVRTCKernelAdapter.from_database(
+                    params=params,
+                    result_idx=result_idx,
+                    target=target,
+                    func_or_mod=func_or_mod,
+                    host_kernel_source=host_kernel_source,
+                    device_kernel_source=device_kernel_source,
+                    kernel_lib_path=kernel_lib_path,
+                    pass_configs=pass_configs,
+                    compile_flags=compile_flags,
+                )
+            elif execution_backend == "cutedsl":
+                adapter = CuTeDSLKernelAdapter.from_database(
+                    params=params,
+                    result_idx=result_idx,
+                    target=target,
+                    func_or_mod=func_or_mod,
+                    host_kernel_source=host_kernel_source,
+                    device_kernel_source=device_kernel_source,
+                    kernel_lib_path=kernel_lib_path,
+                    pass_configs=pass_configs,
+                    compile_flags=compile_flags,
+                )
+            elif execution_backend == "pto":
+                from tilelang.jit.adapter.pto import PTOKernelAdapter
 
-            adapter = PTOKernelAdapter.from_database(
-                params=params,
-                result_idx=result_idx,
-                target=target,
-                func_or_mod=func_or_mod,
-                host_kernel_source=host_kernel_source,
-                device_kernel_source=device_kernel_source,
-                kernel_lib_path=kernel_lib_path,
-                pass_configs=pass_configs,
-                compile_flags=compile_flags,
-            )
-        else:
-            # Handle invalid backend.
-            raise ValueError(f"Invalid execution backend: {execution_backend}")
+                adapter = PTOKernelAdapter.from_database(
+                    params=params,
+                    result_idx=result_idx,
+                    target=target,
+                    func_or_mod=func_or_mod,
+                    host_kernel_source=host_kernel_source,
+                    device_kernel_source=device_kernel_source,
+                    kernel_lib_path=kernel_lib_path,
+                    pass_configs=pass_configs,
+                    compile_flags=compile_flags,
+                )
+            else:
+                # Handle invalid backend.
+                raise ValueError(f"Invalid execution backend: {execution_backend}")
 
         return adapter
 

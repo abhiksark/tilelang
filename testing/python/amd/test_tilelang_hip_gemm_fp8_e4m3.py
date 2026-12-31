@@ -56,5 +56,36 @@ def test_gemm_fp8_e4m3_correctness(M, N, K):
     torch.testing.assert_close(C, ref, rtol=1e-2, atol=1e-2)
 
 
+@tilelang.testing.requires_cdna
+def test_fp8_e4m3_callee_allocated_output_and_profiler():
+    arch = torch.cuda.get_device_properties(0).gcnArchName
+    arch_base = arch.split(":", 1)[0]
+    if not arch_base.startswith(("gfx94", "gfx95")):
+        pytest.skip(f"FP8 MFMA requires gfx94x/gfx950, got {arch}")
+
+    expected_fp8 = torch.float8_e4m3fnuz if arch_base in {"gfx940", "gfx941", "gfx942"} else torch.float8_e4m3fn
+    assert T.float8_e4m3.as_torch() is expected_fp8
+
+    @T.prim_func
+    def cast_to_fp8(X: T.Tensor((16,), T.float32), Y: T.Tensor((16,), T.float8_e4m3)):
+        with T.Kernel(1, threads=64):
+            for i in T.Parallel(16):
+                Y[i] = T.cast(X[i], T.float8_e4m3)
+
+    cast_kernel = tilelang.compile(cast_to_fp8, out_idx=[-1])
+    x = torch.tensor([1.0, -2.0, 4.0, -0.0] + [0.5] * 12, device="cuda", dtype=torch.float32)
+    y = cast_kernel(x)
+    assert y.dtype is expected_fp8
+    assert not torch.isnan(y.float()).any()
+    assert torch.equal(y.float()[:4], torch.tensor([1.0, -2.0, 4.0, 0.0], device="cuda"))
+
+    gemm_kernel = tilelang.compile(_gemm(64, 64, 32, T.float8_e4m3), out_idx=[-1])
+    gemm_kernel.get_profiler().assert_allclose(
+        lambda a, b: a.to(torch.float32) @ b.to(torch.float32),
+        rtol=1e-2,
+        atol=1e-2,
+    )
+
+
 if __name__ == "__main__":
     tilelang.testing.main()
