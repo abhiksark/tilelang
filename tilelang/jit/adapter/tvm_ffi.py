@@ -243,24 +243,25 @@ class TVMFFIKernelAdapter(BaseKernelAdapter):
 
         # Convert TVM types to native Python types during initialization
         # Convert tvm.DataType to torch.dtype for tensor creation
-        param_dtypes = [param.torch_dtype() for param in self.params]
-        # Convert TVM shape arrays to native Python lists
-        param_shapes = []
+        with self.target:
+            param_dtypes = [param.torch_dtype() for param in self.params]
+            # Convert TVM shape arrays to native Python lists
+            param_shapes = []
 
-        for param in self.params:
-            native_shape = []
-            for dim in param.shape:
-                if isinstance(dim, tirx.IntImm):
-                    native_shape.append(int(dim))
-                elif isinstance(dim, tirx.Var):
-                    native_shape.append(dim)  # Keep tirx.Var for dynamic dimensions
-                else:
-                    native_shape.append(dim)
-            tl_dtype = param.dtype
-            if tl_dtype.bits < 8:
-                storage_dtype: dtype = dtype(param.torch_dtype())
-                native_shape[-1] = native_shape[-1] * tl_dtype.bits * tl_dtype.lanes // (storage_dtype.bits * storage_dtype.lanes)
-            param_shapes.append(native_shape)
+            for param in self.params:
+                native_shape = []
+                for dim in param.shape:
+                    if isinstance(dim, tirx.IntImm):
+                        native_shape.append(int(dim))
+                    elif isinstance(dim, tirx.Var):
+                        native_shape.append(dim)  # Keep tirx.Var for dynamic dimensions
+                    else:
+                        native_shape.append(dim)
+                tl_dtype = param.dtype
+                if tl_dtype.bits < 8:
+                    storage_dtype: dtype = dtype(param.torch_dtype())
+                    native_shape[-1] = native_shape[-1] * tl_dtype.bits * tl_dtype.lanes // (storage_dtype.bits * storage_dtype.lanes)
+                param_shapes.append(native_shape)
 
         dynamic_symbolic_map = self.dynamic_symbolic_map
         assert dynamic_symbolic_map is not None

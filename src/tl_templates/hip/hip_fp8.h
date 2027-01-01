@@ -12,7 +12,8 @@
 #define TILELANG_FP8_E5M2_VARIANT_FNUZ 1
 
 #ifndef TILELANG_FP8_E4M3_VARIANT
-#if defined(__gfx940__) || defined(__gfx941__) || defined(__gfx942__)
+#if defined(__gfx940__) || defined(__gfx941__) || defined(__gfx942__) ||       \
+    defined(__gfx9_4_generic__)
 #define TILELANG_FP8_E4M3_VARIANT TILELANG_FP8_E4M3_VARIANT_FNUZ
 #else
 #define TILELANG_FP8_E4M3_VARIANT TILELANG_FP8_E4M3_VARIANT_FN
@@ -20,7 +21,8 @@
 #endif
 
 #ifndef TILELANG_FP8_E5M2_VARIANT
-#if defined(__gfx940__) || defined(__gfx941__) || defined(__gfx942__)
+#if defined(__gfx940__) || defined(__gfx941__) || defined(__gfx942__) ||       \
+    defined(__gfx9_4_generic__)
 #define TILELANG_FP8_E5M2_VARIANT TILELANG_FP8_E5M2_VARIANT_FNUZ
 #else
 #define TILELANG_FP8_E5M2_VARIANT TILELANG_FP8_E5M2_VARIANT_FN

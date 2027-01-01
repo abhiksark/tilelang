@@ -9,16 +9,17 @@ if TYPE_CHECKING:
     from tvm.target import Target
 
 
-_ROCM_FNUZ_ARCHES = frozenset({"gfx940", "gfx941", "gfx942"})
+_ROCM_FNUZ_ARCHES = frozenset({"gfx940", "gfx941", "gfx942", "gfx9-4-generic", "gfx9_4_generic"})
+_ROCM_TARGET_KINDS = frozenset({"hip", "rocm"})
 
 
 def rocm_arch_uses_ocp_fp8(arch: str | None) -> bool:
     """Return whether a ROCm architecture uses OCP FP8 (FN) rather than FNUZ.
 
     Matches ``src/tl_templates/hip/hip_fp8.h``: CDNA3 (``gfx940``, ``gfx941``,
-    ``gfx942``) uses FNUZ, while all other known ROCm ``gfx*`` targets (such as
-    ``gfx950`` and ``gfx12xx``) use OCP FP8. Returns ``False`` when *arch* is
-    unknown or unset.
+    ``gfx942``, ``gfx9-4-generic``) uses FNUZ, while all other known ROCm
+    ``gfx*`` targets (such as ``gfx950`` and ``gfx12xx``) use OCP FP8. Returns
+    ``False`` when *arch* is unknown or unset.
     """
     normalized = normalize_rocm_arch(arch)
     if normalized is None:
@@ -35,9 +36,15 @@ def _fp8_type_for_rocm_arch(
     uses_ocp = rocm_arch_uses_ocp_fp8(arch)
     if fp8_format == "e4m3":
         return T.float8_e4m3fn if uses_ocp else T.float8_e4m3fnuz
-    if uses_ocp and hasattr(T, "float8_e5m2"):
-        return T.float8_e5m2
-    return T.float8_e5m2fnuz
+    return T.float8_e5m2 if uses_ocp else T.float8_e5m2fnuz
+
+
+def _is_unpinned_rocm_target_spec(target: str | dict[str, Any] | Target | None) -> bool:
+    if isinstance(target, str):
+        return target.strip() in _ROCM_TARGET_KINDS
+    if isinstance(target, dict):
+        return target.get("kind") in _ROCM_TARGET_KINDS and not target.get("mcpu")
+    return False
 
 
 def determine_fp8_type(
@@ -58,20 +65,30 @@ def determine_fp8_type(
     if fp8_format not in {"e4m3", "e5m2"}:
         raise ValueError(f"Unsupported FP8 format: {fp8_format}")
 
+    rocm_runtime_available = getattr(torch.version, "hip", None) is not None and torch.cuda.is_available()
+
+    if _is_unpinned_rocm_target_spec(target):
+        if not rocm_runtime_available:
+            return T.float8_e4m3fnuz if fp8_format == "e4m3" else T.float8_e5m2fnuz
+        props = torch.cuda.get_device_properties(device)
+        return _fp8_type_for_rocm_arch(fp8_format, getattr(props, "gcnArchName", ""))
+
     resolved_target = Target(target) if isinstance(target, (str, dict)) else target
     if resolved_target is None and device is None:
         resolved_target = Target.current(allow_none=True)
 
     if resolved_target is not None:
-        if resolved_target.kind.name != "hip":
+        if resolved_target.kind.name not in _ROCM_TARGET_KINDS:
             return T.float8_e4m3fn if fp8_format == "e4m3" else T.float8_e5m2
         mcpu = target_get_mcpu(resolved_target)
-        if mcpu is not None:
+        # TVM's UpdateROCmAttrs stamps mcpu="gfx900" when bare Target("hip") /
+        # Target("rocm") is constructed without an installed ROCm toolchain/GPU.
+        if mcpu is not None and not (mcpu == "gfx900" and not rocm_runtime_available):
             return _fp8_type_for_rocm_arch(fp8_format, mcpu)
-        if torch.version.hip is None or not torch.cuda.is_available():
+        if not rocm_runtime_available:
             return T.float8_e4m3fnuz if fp8_format == "e4m3" else T.float8_e5m2fnuz
 
-    if torch.version.hip is None:
+    if getattr(torch.version, "hip", None) is None:
         return T.float8_e4m3fn if fp8_format == "e4m3" else T.float8_e5m2
     if not torch.cuda.is_available():
         return T.float8_e4m3fnuz if fp8_format == "e4m3" else T.float8_e5m2fnuz

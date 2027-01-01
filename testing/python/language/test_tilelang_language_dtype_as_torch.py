@@ -89,7 +89,9 @@ def test_float8_e4m3_callee_allocated_output_stamps_target_dlpack_dtype(mcpu, ex
         supports_callee_allocated_outputs=True,
     )
     target = {"kind": "hip", "mcpu": mcpu}
-    with tvm.transform.PassContext(opt_level=3), tvm.target.Target(target):
+    # Lower without an outer `with tvm.target.Target(target):` block so C++
+    # MakePackedAPI must enter `With<Target>` from the function's kTarget attr.
+    with tvm.transform.PassContext(opt_level=3):
         artifact = tilelang.lower(func, target=target, enable_device_compile=False)
 
     entry_func = artifact.host_mod["cast_fp8"]
@@ -108,3 +110,32 @@ def test_float8_e4m3_callee_allocated_output_stamps_target_dlpack_dtype(mcpu, ex
 
     tvm.tirx.stmt_functor.post_order_visit(entry_func.body, visit)
     assert prototype_type_codes == [int(expected_storage_dtype.type_code)]
+
+
+def test_profiler_and_autotuner_scope_fp8_e4m3_to_adapter_target(monkeypatch):
+    """Profiler._get_inputs and AutoTuner._can_reuse_inputs must honor the kernel's target."""
+    from tilelang.autotuner.tuner import _can_reuse_inputs
+    from tilelang.engine.param import KernelParam
+    from tilelang.profiler import Profiler
+
+    # Simulate a host whose ambient default device is gfx942 (FNUZ) while profiling a gfx950 (OCP) kernel.
+    monkeypatch.setattr(torch.version, "hip", "7.2")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda _dev=None: SimpleNamespace(gcnArchName="gfx942:sramecc+:xnack-"),
+    )
+
+    gfx950_target = tvm.target.Target({"kind": "hip", "mcpu": "gfx950"})
+    param = KernelParam(dtype=T.float8_e4m3, shape=[16])
+    fake_adapter = SimpleNamespace(target=gfx950_target)
+    seen_dtypes = []
+    profiler = Profiler([param], result_idx=[], supply_type=tilelang.TensorSupplyType.Zero).with_default_adapter(fake_adapter)
+    profiler.supply = lambda p: seen_dtypes.append(p.torch_dtype()) or torch.zeros(16, dtype=p.torch_dtype())
+
+    inputs = profiler._get_inputs()
+    assert seen_dtypes == [torch.float8_e4m3fn]
+    assert inputs[0].dtype is torch.float8_e4m3fn
+    assert _can_reuse_inputs([param], [param], inputs, target=gfx950_target)
+    assert not _can_reuse_inputs([param], [param], inputs, target=tvm.target.Target({"kind": "hip", "mcpu": "gfx942"}))

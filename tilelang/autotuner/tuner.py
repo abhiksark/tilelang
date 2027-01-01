@@ -96,29 +96,38 @@ def _normalize_value(value, sort_dict_items: bool = False):
     return value
 
 
-def _can_reuse_inputs(params: list[KernelParam], cached_params: list[KernelParam] | None, inputs: list[Any]) -> bool:
+def _can_reuse_inputs(
+    params: list[KernelParam],
+    cached_params: list[KernelParam] | None,
+    inputs: list[Any],
+    target: Any = None,
+) -> bool:
     """Check cached inputs against the current signature as a whole."""
     if cached_params is None or len(params) != len(inputs) or len(params) != len(cached_params):
         return False
 
-    symbolic_dims: dict[Var, int] = {}
-    for param, cached_param, value in zip(params, cached_params, inputs):
-        if not isinstance(value, torch.Tensor):
-            # Python scalars do not retain their kernel dtype. Compare the
-            # signatures instead of duplicating backend scalar conversion rules.
-            if param.dtype != cached_param.dtype or len(param.shape) != len(cached_param.shape):
-                return False
-            continue
+    from contextlib import nullcontext
 
-        if param.torch_dtype() != value.dtype or len(param.shape) != value.ndim:
-            return False
-        for dim, size in zip(param.shape, value.shape):
-            if isinstance(dim, Var):
-                # Bind by Var identity across all inputs, not by variable name.
-                if symbolic_dims.setdefault(dim, size) != size:
+    target_ctx = target if target is not None else nullcontext()
+    symbolic_dims: dict[Var, int] = {}
+    with target_ctx:
+        for param, cached_param, value in zip(params, cached_params, inputs):
+            if not isinstance(value, torch.Tensor):
+                # Python scalars do not retain their kernel dtype. Compare the
+                # signatures instead of duplicating backend scalar conversion rules.
+                if param.dtype != cached_param.dtype or len(param.shape) != len(cached_param.shape):
                     return False
-            elif dim != size:
+                continue
+
+            if param.torch_dtype() != value.dtype or len(param.shape) != value.ndim:
                 return False
+            for dim, size in zip(param.shape, value.shape):
+                if isinstance(dim, Var):
+                    # Bind by Var identity across all inputs, not by variable name.
+                    if symbolic_dims.setdefault(dim, size) != size:
+                        return False
+                elif dim != size:
+                    return False
 
     return True
 
@@ -697,10 +706,15 @@ class AutoTuner:
 
         profiler = jit_kernel.get_profiler(tensor_supply_type=supply_type)
 
+        kernel_target = getattr(jit_kernel, "target", None)
+
         def get_input_tensors_supply(with_output: bool):
             def func():
                 if supply_prog is not None:
-                    return supply_prog(profiler._get_params(with_output=with_output))
+                    from contextlib import nullcontext
+
+                    with kernel_target if kernel_target is not None else nullcontext():
+                        return supply_prog(profiler._get_params(with_output=with_output))
                 else:
                     return profiler._get_inputs(with_output=with_output)
 
@@ -716,7 +730,7 @@ class AutoTuner:
 
         if not cache_input_tensors or jit_input_tensors_cache is None:
             jit_input_tensors_cache = jit_input_tensors_supply()
-        elif not _can_reuse_inputs(params, benchmark_state.jit_input_params, jit_input_tensors_cache):
+        elif not _can_reuse_inputs(params, benchmark_state.jit_input_params, jit_input_tensors_cache, target=kernel_target):
             logger.warning(
                 "\nIncompatible input properties detected between cached inputs and "
                 "the current configuration trial. "

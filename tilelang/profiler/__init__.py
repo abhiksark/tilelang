@@ -87,13 +87,18 @@ class Profiler:
         return self
 
     def _get_inputs(self, with_output=False, dynamic_symbolic_constraints: dict[str, int] | None = None):
+        from contextlib import nullcontext
+
+        target = getattr(self.adapter, "target", None)
+        target_ctx = target if target is not None else nullcontext()
         ins = []
-        for i in range(len(self.params)):
-            if with_output or i not in self.result_idx:
-                param = self.params[i]
-                if dynamic_symbolic_constraints:
-                    param = self._substitute_dynamic_symbols(param, dynamic_symbolic_constraints)
-                ins.append(self.supply(param))
+        with target_ctx:
+            for i in range(len(self.params)):
+                if with_output or i not in self.result_idx:
+                    param = self.params[i]
+                    if dynamic_symbolic_constraints:
+                        param = self._substitute_dynamic_symbols(param, dynamic_symbolic_constraints)
+                    ins.append(self.supply(param))
         return ins
 
     def _substitute_dynamic_symbols(self, param: KernelParam, constraints: dict[str, int]) -> KernelParam:

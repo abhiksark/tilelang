@@ -172,14 +172,15 @@ class CythonKernelAdapter(BaseKernelAdapter):
             error_msg += f"\n{self.lib_code}"
             raise RuntimeError(f"Initialization failed: {error_msg}")
 
-        self.cython_wrapper = CythonKernelWrapper(
-            self.result_idx,
-            self.params,
-            self.lib,
-            *_device_providers(),
-            host_mapped_indices=get_host_mapped_params(self.prim_func),
-            get_host_mapped_pointer=self._get_host_mapped_pointer(),
-        )
+        with self.target:
+            self.cython_wrapper = CythonKernelWrapper(
+                self.result_idx,
+                self.params,
+                self.lib,
+                *_device_providers(),
+                host_mapped_indices=get_host_mapped_params(self.prim_func),
+                get_host_mapped_pointer=self._get_host_mapped_pointer(),
+            )
         self.cython_wrapper.set_dynamic_symbolic_map(self.dynamic_symbolic_map)
         self.cython_wrapper.set_dynamic_symbolic_sources(self.dynamic_symbolic_sources)
         self.cython_wrapper.set_output_scalar_dim_map(get_output_scalar_dim_map(self.prim_func, self.result_idx))
@@ -244,14 +245,15 @@ class CythonKernelAdapter(BaseKernelAdapter):
             error_msg = adapter.lib.get_last_error().decode("utf-8")
             raise RuntimeError(f"Initialization failed: {error_msg}")
 
-        adapter.cython_wrapper = CythonKernelWrapper(
-            adapter.result_idx,
-            adapter.params,
-            adapter.lib,
-            *_device_providers(),
-            host_mapped_indices=get_host_mapped_params(adapter.prim_func),
-            get_host_mapped_pointer=adapter._get_host_mapped_pointer(),
-        )
+        with adapter.target:
+            adapter.cython_wrapper = CythonKernelWrapper(
+                adapter.result_idx,
+                adapter.params,
+                adapter.lib,
+                *_device_providers(),
+                host_mapped_indices=get_host_mapped_params(adapter.prim_func),
+                get_host_mapped_pointer=adapter._get_host_mapped_pointer(),
+            )
         adapter.cython_wrapper.set_dynamic_symbolic_map(adapter.dynamic_symbolic_map)
         adapter.cython_wrapper.set_dynamic_symbolic_sources(adapter.dynamic_symbolic_sources)
         adapter.cython_wrapper.set_output_scalar_dim_map(get_output_scalar_dim_map(adapter.prim_func, adapter.result_idx))
@@ -341,11 +343,12 @@ class CythonKernelAdapter(BaseKernelAdapter):
         params = func.params
         buffer_map = func.buffer_map
         buffer_dtype_map = {}
-        for i, param in enumerate(params):
-            if param in buffer_map:
-                buffer = buffer_map[param]
-                name, dtype = buffer.name, buffer.dtype
-                buffer_dtype_map[name] = (i, dtype.as_torch())
+        with self.target:
+            for i, param in enumerate(params):
+                if param in buffer_map:
+                    buffer = buffer_map[param]
+                    name, dtype = buffer.name, buffer.dtype
+                    buffer_dtype_map[name] = (i, dtype.as_torch())
         return buffer_dtype_map
 
     def _process_ptr_map(self) -> dict[int, str]:

@@ -160,6 +160,20 @@ def test_rocm_auto_detect_returns_hip_target_for_hip_torch(monkeypatch):
     assert int(target.attrs["thread_warp_size"]) == 64
 
 
+def test_determine_target_normalizes_bare_hip_when_rocm_device_active(monkeypatch):
+    import torch
+
+    import tilelang.rocm.target as rocm_target
+
+    monkeypatch.setattr(torch.version, "hip", "7.2")
+    monkeypatch.setattr(rocm_target, "_detect_rocm_arch", lambda: "gfx950")
+
+    target = determine_target("hip", return_object=True)
+    assert target.kind.name == "hip"
+    assert target_get_mcpu(target) == "gfx950"
+    assert int(target.attrs["thread_warp_size"]) == 64
+
+
 def test_rdna_gfx1151_target_classification():
     target = _hip_target("gfx1151")
     assert target_is_rdna(target)

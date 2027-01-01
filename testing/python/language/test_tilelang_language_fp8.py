@@ -19,13 +19,21 @@ def test_determine_fp8_type_uses_requested_rocm_device(monkeypatch):
 
     def get_device_properties(device):
         requested.append(device)
-        return properties[device]
+        if isinstance(device, str):
+            idx = int(device.split(":")[1])
+        elif isinstance(device, torch.device):
+            idx = int(device.index)
+        else:
+            idx = device
+        return properties[idx]
 
     monkeypatch.setattr(torch.version, "hip", "7.2")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "get_device_properties", get_device_properties)
 
     assert determine_fp8_type(device=1) == T.float8_e4m3fn
+    assert determine_fp8_type(device="cuda:1") == T.float8_e4m3fn
+    assert determine_fp8_type(device=torch.device("cuda", 1)) == T.float8_e4m3fn
     assert determine_fp8_type(device=0) == T.float8_e4m3fnuz
     assert determine_fp8_type(device=2) == T.float8_e4m3fn
     assert determine_fp8_type("e5m2", device=1) == T.float8_e5m2
@@ -34,7 +42,7 @@ def test_determine_fp8_type_uses_requested_rocm_device(monkeypatch):
     assert determine_torch_fp8_type(device=1) == torch.float8_e4m3fn
     assert determine_torch_fp8_type(device=0) == torch.float8_e4m3fnuz
     assert determine_torch_fp8_type("e5m2", device=2) == torch.float8_e5m2
-    assert requested == [1, 0, 2, 1, 0, 2, 1, 0, 2]
+    assert requested == [1, "cuda:1", torch.device("cuda", 1), 0, 2, 1, 0, 2, 1, 0, 2]
 
 
 @pytest.mark.parametrize(
@@ -43,6 +51,8 @@ def test_determine_fp8_type_uses_requested_rocm_device(monkeypatch):
         ("gfx940", False),
         ("gfx941", False),
         ("gfx942:sramecc+:xnack-", False),
+        ("gfx9-4-generic:sramecc+:xnack-", False),
+        ("gfx9_4_generic", False),
         ("gfx950:sramecc+:xnack-", True),
         ("gfx1200", True),
         ("gfx1201", True),
@@ -83,3 +93,16 @@ def test_determine_fp8_type_honors_explicit_and_active_target(monkeypatch):
         assert determine_fp8_type("e4m3") == T.float8_e4m3fnuz
         assert determine_fp8_type("e5m2") == T.float8_e5m2fnuz
         assert determine_fp8_type("e4m3", device=1) == T.float8_e4m3fn
+
+    # Bare "hip"/"rocm" targets consult the active ROCm device when available and
+    # fall back to FNUZ (not TVM UpdateROCmAttrs's dummy gfx900) when no ROCm GPU exists.
+    assert determine_fp8_type("e4m3", target="hip") == T.float8_e4m3fnuz
+    assert determine_fp8_type("e4m3", target="hip", device=1) == T.float8_e4m3fn
+    assert determine_fp8_type("e4m3", target="rocm", device=1) == T.float8_e4m3fn
+    assert determine_fp8_type("e4m3", target={"kind": "rocm", "mcpu": "gfx950"}) == T.float8_e4m3fn
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert determine_fp8_type("e4m3", target="hip") == T.float8_e4m3fnuz
+    assert determine_fp8_type("e5m2", target="rocm") == T.float8_e5m2fnuz
+    with tvm.target.Target({"kind": "hip", "mcpu": "gfx900"}):
+        assert determine_fp8_type("e4m3") == T.float8_e4m3fnuz

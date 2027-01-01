@@ -826,11 +826,14 @@ MakePackedAPI(PrimFunc func,
     const int num_storage_cells =
         num_outputs == 1 ? num_outputs : 2 * num_outputs;
     int num_output_dims = 0;
-    for (int param_index : callee_allocated_output_indices) {
-      Buffer buffer = func_ptr->buffer_map[func_ptr->params[param_index]];
-      output_storage_info.push_back(ResolveOutputStorage(buffer));
-      num_output_dims +=
-          static_cast<int>(output_storage_info.back().shape.size());
+    {
+      With<Target> target_scope(target.WithoutHost());
+      for (int param_index : callee_allocated_output_indices) {
+        Buffer buffer = func_ptr->buffer_map[func_ptr->params[param_index]];
+        output_storage_info.push_back(ResolveOutputStorage(buffer));
+        num_output_dims +=
+            static_cast<int>(output_storage_info.back().shape.size());
+      }
     }
     output_allocation.push_back(SeqStmt(
         {tirx::Bind(output_storage,

@@ -78,6 +78,35 @@ def test_fp8_e4m3_callee_allocated_output_and_profiler():
     assert y.dtype is expected_fp8
     assert not torch.isnan(y.float()).any()
     assert torch.equal(y.float()[:4], torch.tensor([1.0, -2.0, 4.0, 0.0], device="cuda"))
+    if expected_fp8 is torch.float8_e4m3fn:
+        assert int(y.view(torch.uint8)[3].item()) == 0x80
+
+    cython_cast_kernel = tilelang.compile(cast_to_fp8, out_idx=[-1], execution_backend="cython")
+    y_cy = cython_cast_kernel(x)
+    assert y_cy.dtype is expected_fp8
+    assert torch.equal(y_cy.view(torch.uint8), y.view(torch.uint8))
+
+    if tilelang.env.is_cache_enabled():
+        import subprocess
+        import sys
+
+        probe = (
+            "import torch, tilelang\n"
+            "import tilelang.language as T\n"
+            "@T.prim_func\n"
+            "def cast_to_fp8(X: T.Tensor((16,), T.float32), Y: T.Tensor((16,), T.float8_e4m3)):\n"
+            "    with T.Kernel(1, threads=64):\n"
+            "        for i in T.Parallel(16):\n"
+            "            Y[i] = T.cast(X[i], T.float8_e4m3)\n"
+            "k = tilelang.compile(cast_to_fp8, out_idx=[-1], target='hip')\n"
+            "assert k.artifact is None, 'Expected warm disk-cache hit for target=\"hip\"'\n"
+            "x = torch.tensor([1.0, -2.0, 4.0, -0.0] + [0.5] * 12, device='cuda', dtype=torch.float32)\n"
+            "y = k(x)\n"
+            f"assert y.dtype is torch.{expected_fp8.__repr__().split('.')[-1]}\n"
+        )
+        # Seed `target="hip"` entry once, then reload in a fresh subprocess.
+        tilelang.compile(cast_to_fp8, out_idx=[-1], target="hip")
+        subprocess.run([sys.executable, "-c", probe], check=True)
 
     gemm_kernel = tilelang.compile(_gemm(64, 64, 32, T.float8_e4m3), out_idx=[-1])
     gemm_kernel.get_profiler().assert_allclose(
