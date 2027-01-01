@@ -103,6 +103,9 @@ def test_fp8_e4m3_callee_allocated_output_and_profiler():
             "x = torch.tensor([1.0, -2.0, 4.0, -0.0] + [0.5] * 12, device='cuda', dtype=torch.float32)\n"
             "y = k(x)\n"
             f"assert y.dtype is torch.{expected_fp8.__repr__().split('.')[-1]}\n"
+            "k_dict = tilelang.compile(cast_to_fp8, out_idx=[-1], target={'kind': 'hip'})\n"
+            'assert k_dict.artifact is None, \'Expected unpinned {"kind": "hip"} to share warm cache\'\n'
+            "assert k_dict(x).dtype is y.dtype\n"
         )
         # Seed `target="hip"` entry once, then reload in a fresh subprocess.
         tilelang.compile(cast_to_fp8, out_idx=[-1], target="hip")

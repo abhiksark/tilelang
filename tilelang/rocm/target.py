@@ -109,23 +109,33 @@ def _detect_rocm_target() -> Target | str | None:
     return _target_from_arch(_detect_rocm_arch())
 
 
+def _active_rocm_arch() -> str | None:
+    import torch
+
+    if getattr(torch.version, "hip", None) is None:
+        return None
+    return _detect_rocm_arch()
+
+
 def normalize_rocm_target(target: TargetLike) -> Target | None:
     if isinstance(target, str):
         if target.strip() != "hip":
             return None
-        import torch
-
-        if getattr(torch.version, "hip", None) is None:
-            return None
-        arch = _detect_rocm_arch()
+        arch = _active_rocm_arch()
         return with_rocm_target_attrs(Target({"kind": "hip", "mcpu": arch})) if arch is not None else None
     if isinstance(target, Target):
         parsed_target = target
     elif isinstance(target, dict):
         if target.get("kind") != "hip":
             return None
+        target_dict = dict(target)
+        if not target_dict.get("mcpu"):
+            arch = _active_rocm_arch()
+            if arch is None:
+                return None
+            target_dict["mcpu"] = arch
         try:
-            parsed_target = Target(target)
+            parsed_target = Target(target_dict)
         except Exception:
             return None
     else:

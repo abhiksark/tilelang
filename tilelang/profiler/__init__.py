@@ -86,13 +86,15 @@ class Profiler:
         self.adapter = adapter
         return self
 
-    def _get_inputs(self, with_output=False, dynamic_symbolic_constraints: dict[str, int] | None = None):
+    def _target_context(self):
         from contextlib import nullcontext
 
         target = getattr(self.adapter, "target", None)
-        target_ctx = target if target is not None else nullcontext()
+        return target if target is not None else nullcontext()
+
+    def _get_inputs(self, with_output=False, dynamic_symbolic_constraints: dict[str, int] | None = None):
         ins = []
-        with target_ctx:
+        with self._target_context():
             for i in range(len(self.params)):
                 if with_output or i not in self.result_idx:
                     param = self.params[i]
@@ -151,7 +153,8 @@ class Profiler:
             max_mismatched_ratio: Maximum allowed ratio of mismatched elements
         """
         ins = self._get_inputs() if input_tensors is None else input_tensors
-        ref_outs = reference_program(*ins)
+        with self._target_context():
+            ref_outs = reference_program(*ins)
         _synchronize_tensor_devices(ins, ref_outs)
         lib_outs = self.func(*ins)
         _synchronize_tensor_devices(ins, lib_outs)
@@ -209,7 +212,8 @@ class Profiler:
             max_mismatched_ratio: Maximum allowed ratio of mismatched elements
         """
         ins = self._get_inputs() if input_tensors is None else input_tensors
-        ref_outs = reference_program(*ins)
+        with self._target_context():
+            ref_outs = reference_program(*ins)
         _synchronize_tensor_devices(ins, ref_outs)
         lib_outs = self.func(*ins)
         _synchronize_tensor_devices(ins, lib_outs)

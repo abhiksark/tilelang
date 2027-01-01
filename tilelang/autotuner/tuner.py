@@ -506,26 +506,35 @@ class AutoTuner:
         futures: list[concurrent.futures.Future] = []
         future_to_unit: dict[concurrent.futures.Future, list[UnitItem]] = {}
 
-        def cuda_device_wrapper(func: Callable[..., Any], device: int):
+        from contextlib import nullcontext
+
+        from tilelang.backend.target import determine_target
+
+        compile_target: Target | None = None
+        if self.compile_args.target != "auto":
+            compile_target = determine_target(self.compile_args.target, return_object=True)
+        else:
+            compile_target = Target.current(allow_none=True)
+
+        active_device = torch.cuda.current_device() if torch.cuda.is_available() else None
+
+        def wrap_worker_func(func: Callable[..., Any]) -> Callable[..., Any]:
+            if active_device is None and compile_target is None:
+                return func
+
             def inner(**config_arg):
-                torch.cuda.set_device(device)
-                return func(**config_arg)
+                if active_device is not None:
+                    torch.cuda.set_device(active_device)
+                with compile_target if compile_target is not None else nullcontext():
+                    return func(**config_arg)
 
             return inner
 
         def get_compile_func():
-            compile_impl = compile_func
-            if torch.cuda.is_available():
-                device = torch.cuda.current_device()
-                compile_impl = cuda_device_wrapper(compile_func, device)
-            return compile_impl
+            return wrap_worker_func(compile_func)
 
         def get_elaborate_func():
-            elaborate_impl = elaborate_func
-            if torch.cuda.is_available():
-                device = torch.cuda.current_device()
-                elaborate_impl = cuda_device_wrapper(elaborate_func, device)
-            return elaborate_impl
+            return wrap_worker_func(elaborate_func)
 
         def compile_unit(unit_items: list[UnitItem], per_config_pass_configs=None):
             if grouped_compile_active:

@@ -81,9 +81,10 @@ def determine_fp8_type(
         if resolved_target.kind.name not in _ROCM_TARGET_KINDS:
             return T.float8_e4m3fn if fp8_format == "e4m3" else T.float8_e5m2
         mcpu = target_get_mcpu(resolved_target)
-        # TVM's UpdateROCmAttrs stamps mcpu="gfx900" when bare Target("hip") /
-        # Target("rocm") is constructed without an installed ROCm toolchain/GPU.
-        if mcpu is not None and not (mcpu == "gfx900" and not rocm_runtime_available):
+        # TVM's UpdateROCmAttrs stamps placeholder mcpu="gfx900" (Vega 10, pre-FP8)
+        # on bare Target("hip") / Target("rocm") when mcpu is omitted and
+        # tvm_callback_rocm_get_arch is unregistered or no ROCm toolchain is found.
+        if mcpu is not None and mcpu != "gfx900":
             return _fp8_type_for_rocm_arch(fp8_format, mcpu)
         if not rocm_runtime_available:
             return T.float8_e4m3fnuz if fp8_format == "e4m3" else T.float8_e5m2fnuz

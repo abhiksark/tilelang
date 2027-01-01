@@ -168,10 +168,15 @@ def test_determine_target_normalizes_bare_hip_when_rocm_device_active(monkeypatc
     monkeypatch.setattr(torch.version, "hip", "7.2")
     monkeypatch.setattr(rocm_target, "_detect_rocm_arch", lambda: "gfx950")
 
-    target = determine_target("hip", return_object=True)
-    assert target.kind.name == "hip"
-    assert target_get_mcpu(target) == "gfx950"
-    assert int(target.attrs["thread_warp_size"]) == 64
+    for unpinned_spec in ("hip", {"kind": "hip"}):
+        target = determine_target(unpinned_spec, return_object=True)
+        assert target.kind.name == "hip"
+        assert target_get_mcpu(target) == "gfx950"
+        assert int(target.attrs["thread_warp_size"]) == 64
+
+    monkeypatch.setattr(torch.version, "hip", None)
+    assert determine_target("hip") == "hip"
+    assert determine_target({"kind": "hip"}) == {"kind": "hip"}
 
 
 def test_rdna_gfx1151_target_classification():
